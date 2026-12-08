@@ -1,0 +1,233 @@
+PROJECT 6 PEER REVIEW -- SUBMISSION 00
+Konark Gupta
+November 12, 2026
+
+
+1. TESTING METHODOLOGY
+
+1.1 Test Setup
+
+The submitted JAR was tested through the public BVH interface and the public
+methods of Visualization. The test class was placed in the assignment package
+so that package-private members visible in the bytecode could also be reached,
+compiled against BVH.jar and the standalone JUnit JAR, then run with the
+standalone JUnit console runner from a directory containing only this
+submission's bytecode. Submissions 00 and 01 were never placed on the same
+classpath, since both define classes in package assignment.
+
+Expected answers came from two sources. The first is the worked example in
+Section 2.1, which prints the whole tree for four specific triangles; that
+output was written by the course staff rather than by the author or the
+reviewer. The second is brute force: both queries have an obvious slow version
+that loops over every triangle, short enough to be plainly correct, so it was
+used as an oracle on several hundred pseudo-random inputs.
+
+A wrong bounding box is caught through the second of these. A box that is too
+small prunes a subtree, so a query misses a triangle and disagrees with brute
+force. This matters because that failure mode throws no exception and produces
+no visible symptom. This submission also makes size(), height(), isBalanced()
+and hasValidBoundingBoxes() public, so those were checked directly as well.
+
+Tests that use randomness use fixed seeds and print the input that failed, so
+every result below can be reproduced.
+
+1.2 Test Coverage and Execution
+
+Nineteen tests were written. They cover the Section 2.1 example, structure
+after building, findCollision and intersectRay against brute force, insert and
+remove including a randomized run of fifty mixed updates, and the Visualization
+methods.
+
+Test code and execution. The tests are in
+00/test/assignment/BVHReviewTest.java. A second file, Probe.java, is a
+diagnostic program rather than a test; it reports the behavior the assignment
+does not specify, which is where the null results in Section 3.2 and the
+measurements in Section 2.2 come from.
+
+
+2. SUMMARY OF FINDINGS
+
+2.1 Automated Test Results
+
+Nineteen tests were run and all nineteen passed. No incorrect answer was
+produced by either query, by insert, or by remove under any input tried.
+
+The brute force oracles ran 400 random containment queries and 300 random rays
+against a freshly built tree, and a further 300 containment queries after fifty
+mixed inserts and removes. The tree agreed every time. size(), isBalanced() and
+hasValidBoundingBoxes() were re-checked after each of those fifty updates
+individually rather than only at the end, so a transient violation would have
+been caught at the step that caused it.
+
+One conformance defect was found, in the printed output, described in
+Section 3.1. It does not affect any query result. Two smaller inconsistencies
+in null handling are described in Sections 3.2 and 3.3.
+
+2.2 Measured Behavior
+
+A median-split build of 20,000 triangles finished in 247 ms with height 15 and
+reported itself balanced. For n = 20,000, log2(n) is about 14.3, so the tree is
+logarithmic rather than linear on friendly input.
+
+On eight triangles whose centers are spaced exponentially apart
+(1, 4, 16, 64, ...), the median split produced height 3 and the midrange split
+produced height 7, which for n = 8 is the degenerate chain n - 1. This is a
+property of the algorithm the assignment specifies rather than a fault. Both
+numbers matching theory indicates that the two split methods are implemented
+separately rather than one delegating to the other.
+
+
+3. DETAILED COMMENTS
+
+3.1 Leaf Coordinates Do Not Match the Format in Figure 2
+
+For the Section 2.1 example the submission prints:
+
+    [(0, 0), (5, 5)]
+        [(0, 0), (3, 5)]
+            (0.0, 0.0) (1.0, 0.0) (1.0, 2.0)
+            (1.0, 5.0) (2.0, 3.0) (3.0, 5.0)
+        [(2, 1), (5, 5)]
+            (2.0, 2.0) (3.0, 1.0) (4.0, 2.0)
+            (4.0, 5.0) (5.0, 4.0) (5.0, 5.0)
+
+Figure 2 prints every coordinate as an integer. The box lines here match it,
+but the leaf lines print one decimal place, so the output does not match the
+assignment's only specification of the format. The tree shape, the split axis,
+the bounding boxes, the indentation by depth and the vertex values are all
+correct; the defect is confined to the text of the leaf lines.
+
+The cause is almost certainly that the leaf lines delegate to the
+staff-supplied Triangle.toString(), which formats Point.getX() as a double,
+while the box lines are formatted by the author. The two halves of the output
+therefore disagree with each other as well as with the figure.
+
+Reusing Triangle.toString() is defensible as engineering, and the assignment
+does not restate the format anywhere outside Figure 2, so this is a weaker
+finding than a wrong answer would be. It is still a defect: Figure 2 is the
+only concrete statement of the required output, a grader comparing against it
+will see a mismatch on four of the seven lines, and an automated comparison
+against the expected string will fail. The fix is to format the leaf
+coordinates as integers rather than calling Triangle.toString(), or, if the
+decimal form is intended, to state that choice in the README so the difference
+reads as deliberate.
+
+3.2 insert and remove Disagree About Null
+
+Called with a null argument, the six entry points behave as follows:
+
+  insert(null) ............... throws IllegalArgumentException:
+                               "Cannot insert a null shape"
+  null inside the build list . throws IllegalArgumentException:
+                               "Cannot build a BVH containing a null shape"
+  remove(null) ............... accepted, no effect
+  findCollision(null) ........ returns an empty set
+  intersectRay(null, dir) .... returns null
+  setSplitMethod(null) ....... accepted, no effect
+
+The assignment does not specify null handling, so throwing is a legitimate
+contract, and the two exceptions are well worded and clearly deliberate.
+Returning an empty set from findCollision(null) and null from intersectRay is
+also a reasonable asymmetry: a query with no sensible input has a natural empty
+answer and a mutation with no input does not.
+
+The inconsistency is between insert and remove. They are the two mutators and
+the natural pair to treat alike, but insert rejects null while remove accepts it
+silently. A caller who finds that remove tolerates null will reasonably expect
+insert to do the same. Picking one behavior for both would remove the surprise.
+
+Separately, the contract is not written down anywhere a caller will see it. A
+reviewer who expects null to be ignored will report the exception as a crash.
+A sentence in the README or a method comment would prevent that.
+
+3.3 setSplitMethod(null) Is Accepted Silently
+
+setSplitMethod(null) does not throw, and a subsequent buildBVH completes
+normally and produces a correct tree. The behavior is harmless but inconsistent
+with the strictness applied to insert and to the build list. If null is an error
+for a shape, it is also an error for a split method; if it is meant to select
+the default, that should be stated.
+
+3.4 SPLIT_SURFACE_AREA Is Handled Rather Than Rejected
+
+Setting the split method to SPLIT_SURFACE_AREA, which the assignment lists only
+as karma, neither threw nor misbehaved: the four triangle example built with the
+correct size, height 2 and a balanced tree. Whether this is a surface-area
+heuristic or a fallback to the median cannot be determined from the bytecode,
+and the assignment does not require the method, so no correctness claim is made
+either way. An unimplemented enumeration value that threw would have been
+acceptable; this one does something sensible instead.
+
+3.5 Extreme Coordinates Behave Correctly
+
+Two triangles were placed at +/- (2^31 - 1)/2 to test whether the integer
+bounding box arithmetic visible in the bytecode would overflow when a split line
+was computed. The tree could not then find either triangle at its own center,
+which resembles an overflow.
+
+It is not one. At magnitudes of 10^3, 10^7, 10^8, 10^9 and (2^31 - 1)/2 the
+tree's answer matched Shape.containsPoint every time. The staff-supplied
+Triangle.containsPoint itself returns false for a triangle's own center at
+10^7 and again at 2^30 - 1, presumably because its area comparison loses
+accuracy at that scale.
+
+The submission reports what the staff's geometry code reports, and there is
+nothing here to fix. This is recorded because a reviewer who assumes a
+triangle's center must always lie inside it, rather than comparing against
+containsPoint, will report it as a defect incorrectly.
+
+3.6 Scope of This Review
+
+Only bytecode was available, so nothing is said about code style, comments,
+naming or structure. The GUI was not evaluated visually; the Visualization
+tests check the square's starting position, that each of w, a, s and d moves it
+one step, that an unrelated key does nothing, that it cannot walk into a
+triangle, and that drawGUI returns only pixels inside the frame and nothing in
+an empty world, but not whether the rendered image looks right to a human. No
+claim is made about SPLIT_SURFACE_AREA. Duplicate and degenerate triangles were
+not tested.
+
+
+4. TEST RESULTS
+
+4.1 JUnit Results
+
+  Test area                              Result  Observation
+  -------------------------------------  ------  --------------------------------
+  Section 2.1 example structure          Pass    Four leaves, three boxes,
+                                                 indentation by depth; leaf
+                                                 coordinates print as decimals.
+  Both split methods on that example     Pass    Identical trees, as expected.
+  Input order independence               Pass    Reversing the list gave the same
+                                                 tree.
+  One triangle and empty or null builds  Pass    Height 0 for one; empty tree
+                                                 answers queries safely.
+  Structure after a median build         Pass    64 triangles balanced with valid
+                                                 boxes, height within log2(n).
+  findCollision against brute force      Pass    400 random queries agreed; both
+                                                 split methods agreed on 200
+                                                 more.
+  intersectRay against brute force       Pass    300 random rays agreed on
+                                                 nearest-hit distance.
+  insert and remove                      Pass    Boxes updated up the tree;
+                                                 removed triangles unreachable;
+                                                 no-op remove changed nothing.
+  50 mixed updates, then brute force     Pass    Invariants held after every
+                                                 step; 300 queries agreed
+                                                 afterwards.
+  Visualization                          Pass    Keys, blocking, frame bounds and
+                                                 the empty world all correct.
+
+4.2 Overall
+
+All nineteen tests passed. One conformance defect was found, in the decimal
+formatting of leaf coordinates, which does not affect any query result but makes
+the output differ from Figure 2 on four of its seven lines. Two minor
+inconsistencies in null handling are noted. No incorrect answer was produced by
+either query, by insert, or by remove under any input tried.
+
+The most useful thing in this submission, from a reviewer's position, is
+hasValidBoundingBoxes(). A bounding box left stale after a rotation throws no
+exception and produces no visible symptom; it prunes a subtree and a triangle
+goes missing from a query result. Being able to assert that invariant after
+every update is what supports the conclusion above.

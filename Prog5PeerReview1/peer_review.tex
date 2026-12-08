@@ -1,0 +1,223 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{array}
+\usepackage{tabularx}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue
+}
+
+\setlist[enumerate]{leftmargin=*}
+
+\title{Project 5 Peer Review}
+\author{Konark Gupta and Reva Choudha}
+\date{October 29, 2026}
+
+\begin{document}
+\maketitle
+
+\section{Testing Methodology}
+
+\subsection{Test Setup}
+
+The submitted JAR was tested as a black box through the public
+\texttt{BoggleDictionary} and \texttt{BoggleGame} interfaces. Tests were
+compiled against \texttt{Boggle.jar} and run with the standalone JUnit
+console runner.
+
+To make the game tests repeatable, they use the assignment's fixed \(4 \times
+4\) example board:
+\[
+\begin{array}{c|c|c|c}
+E & E & C & A \\
+A & L & E & P \\
+H & N & B & O \\
+Q & T & T & Y
+\end{array}
+\]
+A small, sorted dictionary was loaded from a temporary file. It includes
+valid board words such as \texttt{peace}, \texttt{lean}, and \texttt{bent},
+as well as words that are valid dictionary entries but are too short or
+cannot be made on this board, such as \texttt{cat}, \texttt{place}, and
+\texttt{pope}. Using known inputs makes expected word sets, scores, and paths
+checkable without depending on the randomly generated board.
+
+\subsection{Test Coverage and Execution}
+
+The tests cover a variety of checks to ensure the game runs correctly: whether or not the dictionary contains a word, prefixes, uppercase lookup, and iteration. We also tested methodology: whether the returned path spells a valid word using row-column indexing, both search tactics, removal of
+words already claimed by a player; per-player scoring, and the state after
+resetting the board. The path test checks the letters in order, but does not
+separately check adjacency or repeated board positions.
+
+\paragraph{Test code and execution.}
+The tests are in \texttt{test/BogglePeerReviewTest.java}. The test file was
+compiled with \texttt{javac} using \texttt{Boggle.jar} and the standalone
+JUnit JAR, then run with the standalone JUnit console runner.
+
+\section{Summary of Findings}
+
+\subsection{Automated Test Results}
+
+Seven JUnit test methods were run: three passed and four failed. The passing
+tests covered dictionary operations, matching results from both search
+tactics, and awarding points to the correct player. The failures reduce to
+two distinct issues, both involving \texttt{getLastAddedWord()}: the returned
+\texttt{Point} coordinates are transposed relative to the row-major board,
+and the last-path state does not follow the documented null and
+previous-successful-path behavior.
+
+The tests also confirmed expected scoring for a five-letter word and that
+duplicate, too-short, and off-board submissions do not increase the score.
+Those checks are included in a test method that ultimately fails because the
+rejected duplicate changes the stored last path.
+
+\subsection{Manual UI Result}
+
+The submitted text interface was also run manually. It successfully started
+a single-player round, accepted valid words, showed the player's score,
+found computer words, displayed a round summary, and accepted the quit
+response. One inconsistency in the end-of-round winner message is described
+below.
+
+\section{Detailed Comments}
+
+\subsection{Returned Word Path Transposes Row and Column}
+
+\texttt{addWord("PEACE", 0)} returns 2 points, as expected for a
+five-letter word, but the returned path does not index the board
+correctly using the standard \texttt{board[point.y][point.x]} convention
+(\texttt{point.x} is the column and \texttt{point.y} is the row). The
+returned sequence begins with \texttt{Point(1, 3)}. On the fixed board,
+\texttt{board[3][1]} is \texttt{T}, not the first letter \texttt{P}.
+Reading the point as row first and column second,
+\texttt{board[point.x][point.y]}, does spell \texttt{PEACE}; this indicates
+the row and column are transposed in the returned points.
+
+The interface describes these as positions on the row-major board, and
+the assignment's text UI example uses each point as
+\texttt{board[p.y][p.x]} when highlighting the found word. A caller using
+that convention will therefore highlight incorrect cells. This was
+checked for the letters in order, rather than only checking the returned
+path's length.
+
+\subsection{Last-Path State Does Not Follow the Documented Lifecycle}
+
+Three checks exposed related behavior:
+\begin{itemize}[leftmargin=*]
+    \item Immediately after initializing a game, before any valid word
+    is added, \texttt{getLastAddedWord()} returns an empty list instead
+    of \texttt{null}.
+    \item After adding \texttt{peace}, submitting the same word again
+    correctly returns 0 points, but the previously successful path is
+    replaced by an empty list. The test also submits the too-short word
+    \texttt{cat} and the off-board word \texttt{place}; both correctly
+    return 0 and the score remains 2. Thus, the observed scoring checks
+    pass, but the assertion that rejected words preserve the last
+    successful path fails.
+    \item After adding \texttt{peace}, calling \texttt{setGame} correctly
+    clears the player's score, but \texttt{getLastAddedWord()} again
+    returns an empty list rather than \texttt{null}.
+\end{itemize}
+
+The interface specifies \texttt{null} when there is no previous
+successfully added word. For a rejected submission, the prior successful
+word is still the previous successfully added word; a failed submission
+should not erase it. The initial-state and board-reset checks fail the
+null requirement, and the duplicate-submission check fails the
+preservation requirement.
+
+\section{User Interface Review}
+
+\subsection{Round Flow}
+
+The command-line game was launched and played through one complete
+single-player round. It displayed a randomized \(4 \times 4\) board, accepted
+the player-count input, prompted for words, ended the turn on an empty line,
+printed a round summary, and exited after the player answered \texttt{n} to
+the play-again prompt.
+
+On the displayed board, \texttt{WISE} was accepted for 1 point and the
+matching letters were shown in lowercase. \texttt{COWS} was also accepted
+for 1 point, with its path highlighted on the next board display. This
+makes the successful word and its location reasonably easy to identify.
+Four other entered strings (\texttt{wouse}, \texttt{couse}, \texttt{wids},
+and \texttt{cids}) were rejected with ``Not found in dictionary'' messages,
+and the game continued. The messages are clear for words absent from the
+dictionary, but the UI was not tested with an actually too-short word, a
+duplicate valid word, or a dictionary-valid word that cannot be formed on
+the board; those cases should be tried separately to confirm the interface
+distinguishes the required error conditions.
+
+\subsection{Winner Message}
+\label{subsec:winner-message}
+
+The main issue is the final winner message. The summary reports a player
+score of 2 and a computer score of 29, but then says ``Winner: Player 1 with
+2 points!'' The assignment describes the computer as finding words missed
+by the human and displaying the respective scores, so announcing the player
+as the winner despite the higher computer score is misleading. If the
+computer score is intentionally informational and excluded from the winner
+calculation, the UI should clarify that distinction or avoid declaring the
+human the overall winner.
+
+\section{Test Results}
+
+\subsection{JUnit Results}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X c
+                             >{\raggedright\arraybackslash}X}
+\hline
+\textbf{Test area} & \textbf{Result} & \textbf{Observation} \\
+\hline
+Dictionary lookup, prefixes, case handling, and iteration
+    & Pass & Expected words and prefixes were found; iteration completed. \\
+Word scoring and path for \texttt{peace}
+    & Fail & Score was correct; returned point coordinates were transposed. \\
+Duplicate, too-short, and off-board submissions
+    & Fail & Rejected submissions scored 0; duplicate cleared the previous path. \\
+Both search tactics and claimed-word exclusion
+    & Pass & Both tactics returned the expected nine words; claimed words were removed. \\
+Initial last-path state
+    & Fail & Empty list returned instead of \texttt{null}. \\
+Scoring for a second player
+    & Pass & Player 1 received the point; player 0's score remained 0. \\
+Board reset
+    & Fail & Score reset correctly; empty list returned instead of \texttt{null}. \\
+\hline
+\end{tabularx}
+\end{center}
+
+\subsection{Expected Search Results}
+
+The nine expected words found by each search tactic were
+\texttt{bent}, \texttt{clan}, \texttt{clean}, \texttt{lean}, \texttt{lent},
+\texttt{pace}, \texttt{peace}, \texttt{peel}, and \texttt{pent}. After
+\texttt{pace} was accepted by the player, both search results excluded it.
+
+\section{Scope and Limitations}
+
+\subsection{Testing Limitations}
+
+These are focused black-box tests, not an exhaustive evaluation. The fixed
+board and small dictionary make expected results easy to verify, but do not
+measure performance with the full dictionary or cover every board shape and
+input. Although game initialization was invoked, the tests replace the
+randomly generated board with the fixed example board; they therefore do not
+independently assess cube shuffling, random face selection, or malformed cube
+files. Manual UI evaluation covered one single-player game, not a two-player
+round or every error-message path. No issue was observed in the tested
+dictionary lookup, search, or basic scoring behavior, but those passing
+cases should not be taken as proof that all inputs are handled correctly.
+
+\end{document}

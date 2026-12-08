@@ -1,0 +1,256 @@
+PROJECT 6 PEER REVIEW -- SUBMISSION 01
+Konark Gupta
+November 12, 2026
+
+
+1. TESTING METHODOLOGY
+
+1.1 Test Setup
+
+The submitted JAR was tested through the public BVH interface and the public
+methods of Visualization. The test class was placed in the assignment package,
+compiled against BVH.jar and the standalone JUnit JAR, then run with the
+standalone JUnit console runner from a directory containing only this
+submission's bytecode. Submissions 00 and 01 were never placed on the same
+classpath, since both define classes in package assignment.
+
+Expected answers came from two sources. The first is the worked example in
+Section 2.1, which prints the whole tree for four specific triangles; that
+string was written by the course staff rather than by the author or the
+reviewer, and this submission matches it exactly. The second is brute force:
+both queries have an obvious slow version that loops over every triangle, short
+enough to be plainly correct, so it was used as an oracle on several hundred
+pseudo-random inputs.
+
+This submission exposes only the interface. There is no size, height or bounding
+box accessor, and Visualization has no position getter, so the tree was counted
+from its printed output and a wrong bounding box was caught indirectly: a box
+that is too small prunes a subtree, so a query misses a triangle and disagrees
+with brute force. That is the right failure to watch for, because it throws no
+exception and produces no visible symptom.
+
+Tests that use randomness use fixed seeds and print the input that failed, so
+every result below can be reproduced.
+
+1.2 Test Coverage and Execution
+
+Twenty-one tests were written. They cover the Section 2.1 example, structure
+after building, findCollision and intersectRay against brute force, insert and
+remove including a randomized run of fifty mixed updates, and the Visualization
+methods.
+
+Test code and execution. The tests are in
+01/test/assignment/BVHReviewTest.java. A second file, Probe.java, is a
+diagnostic program rather than a test; it reports the behavior the assignment
+does not specify, which is where the null results in Section 3.1 and the
+measurements in Section 2.2 come from. Null behavior is reported there rather
+than asserted in the test suite, since the assignment does not specify it and a
+failing test would misrepresent a design choice as a defect.
+
+
+2. SUMMARY OF FINDINGS
+
+2.1 Automated Test Results
+
+Twenty-one tests were run and all twenty-one passed. No incorrect answer was
+produced by either query, by insert, or by remove under any input tried.
+
+The brute force oracles ran 400 random containment queries and 300 random rays
+against a freshly built tree, and a further 300 containment queries after fifty
+mixed inserts and removes. The tree agreed every time. The leaf count was
+checked after each of those fifty updates individually rather than only at the
+end, so a triangle lost or duplicated by a rotation would have been caught at
+the step that caused it.
+
+One issue is raised below, in Section 3.1. It is an inconsistent null policy
+rather than a wrong answer, and it is the only actionable item in this review.
+
+2.2 Measured Behavior
+
+A median-split build of 20,000 triangles finished in 220 ms with a printed depth
+of 15. For n = 20,000, log2(n) is about 14.3, so the tree is logarithmic rather
+than linear on friendly input. Ten thousand findCollision queries against that
+tree took 15 ms in total.
+
+On eight triangles whose centers are spaced exponentially apart
+(1, 4, 16, 64, ...), the median split produced depth 3 and the midrange split
+produced depth 7, which for n = 8 is the degenerate chain n - 1. This is a
+property of the algorithm the assignment specifies rather than a fault. Both
+numbers matching theory indicates that the two split methods are implemented
+separately rather than one delegating to the other.
+
+
+3. DETAILED COMMENTS
+
+3.1 The Null Policy Is Inconsistent Across the Interface
+
+Called with a null argument, the six entry points behave as follows:
+
+  buildBVH(null) ............. accepted, leaves the tree empty
+  remove(null) ............... accepted, no effect
+  insert(null) ............... throws NullPointerException, no message
+  findCollision(null) ........ throws NullPointerException, no message
+  intersectRay(null, dir) .... throws NullPointerException, no message
+  setSplitMethod(null) ....... throws IllegalArgumentException:
+                               "splitMethod is null"
+
+The assignment does not specify null handling, so there is no single correct
+answer, and throwing is a legitimate contract. The problem is that three
+different behaviors appear across six methods. buildBVH and remove ignore null,
+setSplitMethod rejects it with a deliberate and well-worded exception, and the
+remaining three throw a bare NullPointerException.
+
+Two consequences are worth noting. First, insert(null) and remove(null) differ
+from each other. They are the two mutators and the natural pair to treat alike,
+so a caller who finds that remove tolerates null will reasonably expect insert
+to do the same. Second, the NullPointerException carries no message, so a caller
+sees only a stack trace into unfamiliar code. The setSplitMethod exception shows
+that a much better diagnostic is produced where the case was handled
+deliberately, which suggests the other three were not considered rather than
+decided against.
+
+The fix is to choose one policy and apply it to all six entry points. Rejecting
+null everywhere with IllegalArgumentException and a message naming the parameter
+would match setSplitMethod and is the more defensible option; ignoring null
+everywhere and documenting that is also acceptable. The mixture is what will
+confuse a caller. This affects no correct program, so it is low severity.
+
+3.2 toString Matches Figure 2 Exactly
+
+For the Section 2.1 example the submission prints:
+
+    [(0, 0), (5, 5)]
+        [(0, 0), (3, 5)]
+            (0, 0) (1, 0) (1, 2)
+            (1, 5) (2, 3) (3, 5)
+        [(2, 1), (5, 5)]
+            (2, 2) (3, 1) (4, 2)
+            (4, 5) (5, 4) (5, 5)
+
+This is byte for byte what Figure 2 shows: the same tree shape, the same split
+axis, the same bounding boxes, one tab of indentation per level, integer
+coordinates on every line, and a newline after the final line. The test for it
+compares against that exact string rather than against a parsed structure.
+
+This is noted because the assignment does not settle the coordinate format.
+Point.getX() returns a double, so the staff-supplied Triangle.toString() prints
+"(0.0, 0.0)", and an implementation that reuses it for the leaf lines will
+disagree with Figure 2 while being reasonable in itself. Matching the figure
+means a grader comparing the output against the assignment finds an exact match
+with nothing to explain.
+
+A single leaf tree prints the leaf line alone with no enclosing box, and an
+empty tree prints the empty string. Both readings are consistent with the
+four-triangle example.
+
+3.3 No Structural Accessors Are Exposed for Testing
+
+This is a testability observation rather than a defect, and it is the change
+that would most improve the submission from a reviewer's position.
+
+Because only the interface is exposed, bounding box correctness cannot be
+checked directly. It can only be inferred from query results: if a box were too
+small, a subtree would be pruned and a query would disagree with brute force.
+That inference works, and it is what the conclusions in this review rest on, but
+it is weaker than a direct check. A box that is too large, for instance, is
+invisible to it, because an oversized box produces a slower answer rather than a
+wrong one.
+
+Three or four package-private methods would close that gap: a size, a height, an
+AVL check, and a bounding box check verifying that every internal box equals the
+union of its children. The last is the most valuable. A stale or oversized box
+throws no exception and produces no visible symptom, so it is the one failure
+mode in this assignment that a reviewer cannot see from the outside.
+
+3.4 Extreme Coordinates Behave Correctly
+
+Two triangles were placed at +/- (2^31 - 1)/2 to test whether integer bounding
+box arithmetic would overflow when a split line was computed. The tree could not
+then find either triangle at its own center, which resembles an overflow.
+
+It is not one. At magnitudes of 10^3, 10^7, 10^8, 10^9 and (2^31 - 1)/2 the
+tree's answer matched Shape.containsPoint every time. The staff-supplied
+Triangle.containsPoint itself returns false for a triangle's own center at 10^7
+and again at 2^30 - 1, presumably because its area comparison loses accuracy at
+that scale. The submission reports what the staff's geometry code reports, and
+there is nothing here to fix.
+
+This is recorded because a reviewer who assumes a triangle's center must always
+lie inside it, rather than comparing against containsPoint, will report it as a
+defect incorrectly.
+
+3.5 Behavior Checked and Found Correct
+
+  - Rebuilding. A second buildBVH replaces the previous tree rather than merging
+    with it, and triangles from the discarded scene are no longer reported.
+
+  - No-op remove. Removing a triangle that is not in the tree leaves the printed
+    tree unchanged.
+
+  - Insert and remove through queries. An inserted triangle is findable at its
+    own center and a removed one is not, with the leaf count correct in both
+    cases.
+
+  - Visualization. The square accepts w, a, s and d and refuses an unrelated
+    key; moving it four steps changes which pixels drawGUI returns, which is the
+    only way to observe movement without a position getter; it is blocked rather
+    than walking through a wall placed in front of it; drawGUI returns only
+    pixels inside the 400 by 400 frame, and nothing at all in an empty world.
+
+3.6 Scope of This Review
+
+Only bytecode was available, so nothing is said about code style, comments,
+naming or structure. The GUI was not evaluated visually, only through the
+checks listed above. No claim is made about SPLIT_SURFACE_AREA, which the
+assignment lists only as karma; setting it builds a correct tree, but whether
+that is a surface-area heuristic or a fallback to the median cannot be
+determined from bytecode. Duplicate and degenerate triangles were not tested.
+As described in Section 3.3, bounding box correctness was verified only
+indirectly.
+
+
+4. TEST RESULTS
+
+4.1 JUnit Results
+
+  Test area                              Result  Observation
+  -------------------------------------  ------  --------------------------------
+  Section 2.1 example                    Pass    Matches Figure 2 byte for byte,
+                                                 including the trailing newline.
+  Both split methods on that example     Pass    Identical trees, as expected.
+  Input order independence               Pass    Reversing the list gave the same
+                                                 tree.
+  One triangle and empty or null builds  Pass    One leaf and no box; empty tree
+                                                 answers queries safely.
+  Structure after a median build         Pass    64 triangles kept, depth within
+                                                 log2(n); all findable.
+  Rebuilding                             Pass    A second build replaces the
+                                                 first.
+  findCollision against brute force      Pass    400 random queries agreed; both
+                                                 split methods agreed on 200
+                                                 more.
+  intersectRay against brute force       Pass    300 random rays agreed on
+                                                 nearest-hit distance.
+  insert and remove                      Pass    Leaf counts correct; removed
+                                                 triangles unreachable; no-op
+                                                 remove changed nothing.
+  50 mixed updates, then brute force     Pass    Leaf count held after every
+                                                 step; 300 queries agreed
+                                                 afterwards.
+  Visualization                          Pass    Keys, movement, blocking, frame
+                                                 bounds and the empty world all
+                                                 correct.
+
+4.2 Overall
+
+All twenty-one tests passed. No incorrect answer was produced by either query,
+by insert, or by remove under any input tried. Performance is what the
+assignment intends: 20,000 triangles built in 220 ms to depth 15, and the two
+split methods producing depths 3 and 7 on clustered input as theory predicts.
+
+The one actionable item is the inconsistent null policy in Section 3.1, which is
+a contract matter rather than a bug. The clearest strength is that toString
+matches Figure 2 exactly, in a place where the assignment is ambiguous and the
+staff's own Triangle class points the other way. The most useful change would be
+the testability one in Section 3.3: exposing a bounding box check, because that
+is the one failure mode here that a reviewer cannot see from the outside.

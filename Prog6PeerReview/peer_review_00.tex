@@ -1,0 +1,278 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{array}
+\usepackage{tabularx}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue
+}
+
+\setlist[enumerate]{leftmargin=*}
+
+\title{Project 6 Peer Review: Submission 00}
+\author{Konark Gupta}
+\date{November 12, 2026}
+
+\begin{document}
+\maketitle
+
+\section{Testing Methodology}
+
+\subsection{Test Setup}
+
+The submitted JAR was tested through the public \texttt{BVH} interface and the
+public methods of \texttt{Visualization}. The test class was placed in the
+\texttt{assignment} package so that package-private members visible in the
+bytecode could also be reached, compiled against \texttt{BVH.jar} and the
+standalone JUnit JAR, then run with the standalone JUnit console runner from a
+directory containing only this submission's bytecode. Submissions 00 and 01 were
+never placed on the same classpath, since both define classes in package
+\texttt{assignment}.
+
+Expected answers came from two sources. The first is the worked example in
+Section 2.1, which prints the whole tree for four specific triangles; that output
+was written by the course staff rather than by the author or the reviewer. The
+second is brute force: both queries have an obvious slow version that loops over
+every triangle, short enough to be plainly correct, so it was used as an oracle on
+several hundred pseudo-random inputs.
+
+A wrong bounding box is caught through the second of these. A box that is too
+small prunes a subtree, so a query misses a triangle and disagrees with brute
+force. This matters because that failure mode throws no exception and produces no
+visible symptom. This submission also makes \texttt{size()}, \texttt{height()},
+\texttt{isBalanced()} and \texttt{hasValidBoundingBoxes()} public, so those were
+checked directly as well.
+
+Tests that use randomness use fixed seeds and print the input that failed, so
+every result below can be reproduced.
+
+\subsection{Test Coverage and Execution}
+
+Nineteen tests were written. They cover the Section 2.1 example, structure after
+building, \texttt{findCollision} and \texttt{intersectRay} against brute force,
+\texttt{insert} and \texttt{remove} including a randomized run of fifty mixed
+updates, and the \texttt{Visualization} methods.
+
+\paragraph{Test code and execution.}
+The tests are in \texttt{00/test/assignment/BVHReviewTest.java}. A second file,
+\texttt{Probe.java}, is a diagnostic program rather than a test; it reports the
+behavior the assignment does not specify, which is where the null results in
+Section 3.2 and the measurements in Section 2.2 come from.
+
+\section{Summary of Findings}
+
+\subsection{Automated Test Results}
+
+Nineteen tests were run and all nineteen passed. No incorrect answer was produced
+by either query, by \texttt{insert}, or by \texttt{remove} under any input tried.
+
+The brute force oracles ran 400 random containment queries and 300 random rays
+against a freshly built tree, and a further 300 containment queries after fifty
+mixed inserts and removes. The tree agreed every time. \texttt{size()},
+\texttt{isBalanced()} and \texttt{hasValidBoundingBoxes()} were re-checked after
+each of those fifty updates individually rather than only at the end, so a
+transient violation would have been caught at the step that caused it.
+
+One conformance defect was found, in the printed output, described in
+Section 3.1. It does not affect any query result. Two smaller inconsistencies in
+null handling are described in Sections 3.2 and 3.3.
+
+\subsection{Measured Behavior}
+
+A median-split build of 20{,}000 triangles finished in 247\,ms with height 15 and
+reported itself balanced. For \(n = 20{,}000\), \(\log_2 n \approx 14.3\), so the
+tree is logarithmic rather than linear on friendly input.
+
+On eight triangles whose centers are spaced exponentially apart
+(\(1, 4, 16, 64, \dots\)), the median split produced height 3 and the midrange
+split produced height 7, which for \(n = 8\) is the degenerate chain \(n - 1\).
+This is a property of the algorithm the assignment specifies rather than a fault.
+Both numbers matching theory indicates that the two split methods are implemented
+separately rather than one delegating to the other.
+
+\section{Detailed Comments}
+
+\subsection{Leaf Coordinates Do Not Match the Format in Figure 2}
+
+For the Section 2.1 example the submission prints:
+
+\begin{verbatim}
+[(0, 0), (5, 5)]
+    [(0, 0), (3, 5)]
+        (0.0, 0.0) (1.0, 0.0) (1.0, 2.0)
+        (1.0, 5.0) (2.0, 3.0) (3.0, 5.0)
+    [(2, 1), (5, 5)]
+        (2.0, 2.0) (3.0, 1.0) (4.0, 2.0)
+        (4.0, 5.0) (5.0, 4.0) (5.0, 5.0)
+\end{verbatim}
+
+Figure 2 prints every coordinate as an integer. The box lines here match it, but
+the leaf lines print one decimal place, so the output does not match the
+assignment's only specification of the format. The tree shape, the split axis, the
+bounding boxes, the indentation by depth and the vertex values are all correct;
+the defect is confined to the text of the leaf lines.
+
+The cause is almost certainly that the leaf lines delegate to the staff-supplied
+\texttt{Triangle.toString()}, which formats \texttt{Point.getX()} as a double,
+while the box lines are formatted by the author. The two halves of the output
+therefore disagree with each other as well as with the figure.
+
+Reusing \texttt{Triangle.toString()} is defensible as engineering, and the
+assignment does not restate the format anywhere outside Figure 2, so this is a
+weaker finding than a wrong answer would be. It is still a defect: Figure 2 is the
+only concrete statement of the required output, a grader comparing against it will
+see a mismatch on four of the seven lines, and an automated comparison against the
+expected string will fail. The fix is to format the leaf coordinates as integers
+rather than calling \texttt{Triangle.toString()}, or, if the decimal form is
+intended, to state that choice in the README so the difference reads as
+deliberate.
+
+\subsection{\texttt{insert} and \texttt{remove} Disagree About Null}
+
+Called with a null argument, the six entry points behave as follows:
+
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\hline
+\textbf{Call} & \textbf{Result} \\
+\hline
+\texttt{insert(null)} & throws \texttt{IllegalArgumentException}:
+``Cannot insert a null shape'' \\
+null inside the build list & throws \texttt{IllegalArgumentException}:
+``Cannot build a BVH containing a null shape'' \\
+\texttt{remove(null)} & accepted, no effect \\
+\texttt{findCollision(null)} & returns an empty set \\
+\texttt{intersectRay(null, dir)} & returns \texttt{null} \\
+\texttt{setSplitMethod(null)} & accepted, no effect \\
+\hline
+\end{tabular}
+\end{center}
+
+The assignment does not specify null handling, so throwing is a legitimate
+contract, and the two exceptions are well worded and clearly deliberate. Returning
+an empty set from \texttt{findCollision(null)} and \texttt{null} from
+\texttt{intersectRay} is also a reasonable asymmetry: a query with no sensible
+input has a natural empty answer and a mutation with no input does not.
+
+The inconsistency is between \texttt{insert} and \texttt{remove}. They are the two
+mutators and the natural pair to treat alike, but \texttt{insert} rejects null
+while \texttt{remove} accepts it silently. A caller who finds that
+\texttt{remove} tolerates null will reasonably expect \texttt{insert} to do the
+same. Picking one behavior for both would remove the surprise.
+
+Separately, the contract is not written down anywhere a caller will see it. A
+reviewer who expects null to be ignored will report the exception as a crash. A
+sentence in the README or a method comment would prevent that.
+
+\subsection{\texttt{setSplitMethod(null)} Is Accepted Silently}
+
+\texttt{setSplitMethod(null)} does not throw, and a subsequent \texttt{buildBVH}
+completes normally and produces a correct tree. The behavior is harmless but
+inconsistent with the strictness applied to \texttt{insert} and to the build list.
+If null is an error for a shape, it is also an error for a split method; if it is
+meant to select the default, that should be stated.
+
+\subsection{\texttt{SPLIT\_SURFACE\_AREA} Is Handled Rather Than Rejected}
+
+Setting the split method to \texttt{SPLIT\_SURFACE\_AREA}, which the assignment
+lists only as karma, neither threw nor misbehaved: the four triangle example built
+with the correct size, height 2 and a balanced tree. Whether this is a
+surface-area heuristic or a fallback to the median cannot be determined from the
+bytecode, and the assignment does not require the method, so no correctness claim
+is made either way. An unimplemented enumeration value that threw would have been
+acceptable; this one does something sensible instead.
+
+\subsection{Extreme Coordinates Behave Correctly}
+
+Two triangles were placed at \(\pm(2^{31}-1)/2\) to test whether the integer
+bounding box arithmetic visible in the bytecode would overflow when a split line
+was computed. The tree could not then find either triangle at its own center,
+which resembles an overflow.
+
+It is not one. At magnitudes of \(10^3\), \(10^7\), \(10^8\), \(10^9\) and
+\((2^{31}-1)/2\) the tree's answer matched \texttt{Shape.containsPoint} every
+time. The staff-supplied \texttt{Triangle.containsPoint} itself returns
+\texttt{false} for a triangle's own center at \(10^7\) and again at
+\(2^{30}-1\), presumably because its area comparison loses accuracy at that
+scale.
+
+The submission reports what the staff's geometry code reports, and there is
+nothing here to fix. This is recorded because a reviewer who assumes a triangle's
+center must always lie inside it, rather than comparing against
+\texttt{containsPoint}, will report it as a defect incorrectly.
+
+\subsection{Scope of This Review}
+
+Only bytecode was available, so nothing is said about code style, comments,
+naming or structure. The GUI was not evaluated visually; the
+\texttt{Visualization} tests check the square's starting position, that each of
+\texttt{w}, \texttt{a}, \texttt{s} and \texttt{d} moves it one step, that an
+unrelated key does nothing, that it cannot walk into a triangle, and that
+\texttt{drawGUI} returns only pixels inside the frame and nothing in an empty
+world, but not whether the rendered image looks right to a human. No claim is made
+about \texttt{SPLIT\_SURFACE\_AREA}. Duplicate and degenerate triangles were not
+tested.
+
+\section{Test Results}
+
+\subsection{JUnit Results}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X c
+                             >{\raggedright\arraybackslash}X}
+\hline
+\textbf{Test area} & \textbf{Result} & \textbf{Observation} \\
+\hline
+Section 2.1 example structure
+    & Pass & Four leaves, three boxes, indentation by depth; leaf coordinates
+      print as decimals. \\
+Both split methods on that example
+    & Pass & Identical trees, as expected. \\
+Input order independence
+    & Pass & Reversing the list gave the same tree. \\
+One triangle and empty or null builds
+    & Pass & Height 0 for one; empty tree answers queries safely. \\
+Structure after a median build
+    & Pass & 64 triangles balanced with valid boxes, height within
+      \(\log_2 n\). \\
+\texttt{findCollision} against brute force
+    & Pass & 400 random queries agreed; both split methods agreed on 200
+      more. \\
+\texttt{intersectRay} against brute force
+    & Pass & 300 random rays agreed on nearest-hit distance. \\
+\texttt{insert} and \texttt{remove}
+    & Pass & Boxes updated up the tree; removed triangles unreachable; no-op
+      remove changed nothing. \\
+50 mixed updates, then brute force
+    & Pass & Invariants held after every step; 300 queries agreed afterwards. \\
+\texttt{Visualization}
+    & Pass & Keys, blocking, frame bounds and the empty world all correct. \\
+\hline
+\end{tabularx}
+\end{center}
+
+\subsection{Overall}
+
+All nineteen tests passed. One conformance defect was found, in the decimal
+formatting of leaf coordinates, which does not affect any query result but makes
+the output differ from Figure 2 on four of its seven lines. Two minor
+inconsistencies in null handling are noted. No incorrect answer was produced by
+either query, by \texttt{insert}, or by \texttt{remove} under any input tried.
+
+The most useful thing in this submission, from a reviewer's position, is
+\texttt{hasValidBoundingBoxes()}. A bounding box left stale after a rotation
+throws no exception and produces no visible symptom; it prunes a subtree and a
+triangle goes missing from a query result. Being able to assert that invariant
+after every update is what supports the conclusion above.
+
+\end{document}
