@@ -3,8 +3,11 @@ package assignment;
 import java.io.InputStreamReader;
 import java.net.MalformedURLException;
 import java.net.URL;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedList;
+import java.util.List;
 import java.util.Queue;
 import java.util.Set;
 
@@ -40,6 +43,75 @@ public class WebCrawler {
     /** Where the index is written, as the assignment requires. */
     private static final String INDEX_FILE = "index.db";
 
+    /** What a crawl produced: the index, and how many pages were read or skipped. */
+    public static class Result {
+        public final WebIndex index;
+        public final int crawled;
+        public final int failed;
+
+        Result(WebIndex index, int crawled, int failed) {
+            this.index = index;
+            this.crawled = crawled;
+            this.failed = failed;
+        }
+    }
+
+    /**
+     * Crawls breadth first from the given URLs and returns the index, without touching
+     * the disk. main uses this and then saves the result; tests use it directly.
+     *
+     * @param starts the URLs to start from; duplicates are crawled once
+     * @return the index and the crawl's counts
+     */
+    public static Result crawl(Collection<URL> starts) {
+        // Pages waiting to be parsed, and every page ever queued, so none is done twice.
+        Queue<URL> remaining = new LinkedList<>();
+        Set<String> seen = new HashSet<>();
+        for (URL url : starts) {
+            if (seen.add(url.toString())) {
+                remaining.add(url);
+            }
+        }
+
+        // Create a parser from the attoparser library, and our handler for markup.
+        ISimpleMarkupParser parser = new SimpleMarkupParser(ParseConfiguration.htmlConfiguration());
+        CrawlingMarkupHandler handler = new CrawlingMarkupHandler();
+
+        int crawled = 0;
+        int failed = 0;
+
+        while (!remaining.isEmpty()) {
+            URL next = remaining.poll();
+
+            try {
+                // The handler has to know whose words these are before it reads them.
+                handler.setCurrentUrl(next);
+                // try-with-resources: every page opens a stream, and on a web of tens
+                // of thousands of pages leaving them open exhausts the process's file
+                // handles long before the crawl ends.
+                try (InputStreamReader reader = new InputStreamReader(next.openStream())) {
+                    parser.parse(reader, handler);
+                }
+                crawled++;
+            } catch (Exception e) {
+                // A page that will not open or will not parse is skipped. A mirrored
+                // site contains broken links, and one of them should not cost us the
+                // entire crawl.
+                failed++;
+                continue;
+            }
+
+            // Add any new URLs we have not already queued.
+            for (URL found : handler.newURLs()) {
+                if (seen.add(found.toString())) {
+                    remaining.add(found);
+                }
+            }
+        }
+
+        return new Result((WebIndex) handler.getIndex(), crawled, failed);
+    }
+
     /**
     * The WebCrawler's main method starts crawling a set of pages.  You can change this method as
     * you see fit, as long as it takes URLs as inputs and saves an Index at "index.db".
@@ -51,75 +123,31 @@ public class WebCrawler {
             System.exit(1);
         }
 
-        // Pages waiting to be parsed, and every page ever queued, so none is done twice.
-        Queue<URL> remaining = new LinkedList<>();
-        Set<String> seen = new HashSet<>();
-
+        List<URL> starts = new ArrayList<>();
         for (String url : args) {
             try {
-                URL parsed = new URL(url);
-                if (seen.add(parsed.toString())) {
-                    remaining.add(parsed);
-                }
+                starts.add(new URL(url));
             } catch (MalformedURLException e) {
                 // Throw this one out!
                 System.err.printf("Error: URL '%s' was malformed and will be ignored!%n", url);
             }
         }
 
-        // Create a parser from the attoparser library, and our handler for markup.
-        ISimpleMarkupParser parser = new SimpleMarkupParser(ParseConfiguration.htmlConfiguration());
-        CrawlingMarkupHandler handler = new CrawlingMarkupHandler();
-
         long start = System.currentTimeMillis();
-        int crawled = 0;
-        int failed = 0;
 
         try {
-            while (!remaining.isEmpty()) {
-                URL next = remaining.poll();
+            Result result = crawl(starts);
+            Index index = result.index;
 
-                try {
-                    // The handler has to know whose words these are before it reads them.
-                    handler.setCurrentUrl(next);
-                    // try-with-resources: every page opens a stream, and on a web of tens
-                    // of thousands of pages leaving them open exhausts the process's file
-                    // handles long before the crawl ends.
-                    try (InputStreamReader reader = new InputStreamReader(next.openStream())) {
-                        parser.parse(reader, handler);
-                    }
-                    crawled++;
-                } catch (Exception e) {
-                    // A page that will not open or will not parse is skipped. A mirrored
-                    // site contains broken links, and one of them should not cost us the
-                    // entire crawl.
-                    failed++;
-                    continue;
-                }
-
-                // Add any new URLs we have not already queued.
-                for (URL found : handler.newURLs()) {
-                    if (seen.add(found.toString())) {
-                        remaining.add(found);
-                    }
-                }
-            }
-
-            Index index = handler.getIndex();
-            if (index instanceof WebIndex) {
-                // Give back the slack space in the position lists before writing to disk.
-                ((WebIndex) index).compact();
-            }
+            // Give back the slack space in the position lists before writing to disk.
+            result.index.compact();
             index.save(INDEX_FILE);
 
             long elapsed = System.currentTimeMillis() - start;
             System.out.printf("Crawled %d pages (%d skipped) in %.1f s.%n",
-                    crawled, failed, elapsed / 1000.0);
-            if (index instanceof WebIndex) {
-                WebIndex web = (WebIndex) index;
-                System.out.printf("Indexed %d pages and %d distinct words. Saved to %s.%n",
-                        web.pageCount(), web.wordCount(), INDEX_FILE);
-            }
+                    result.crawled, result.failed, elapsed / 1000.0);
+            System.out.printf("Indexed %d pages and %d distinct words. Saved to %s.%n",
+                    result.index.pageCount(), result.index.wordCount(), INDEX_FILE);
         } catch (Exception e) {
             System.err.println("Error: Index generation failed!");
             e.printStackTrace();
