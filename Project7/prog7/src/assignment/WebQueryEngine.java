@@ -255,10 +255,12 @@ public class WebQueryEngine {
                     return phraseNode(token.text);
 
                 case NOT: {
-                    // The assignment only requires !word. Parsing a whole Query' here
-                    // is the karma version and costs nothing extra.
-                    Node inner = parseQueryPrime();
-                    return inner == null ? null : new NotNode(inner);
+                    // Query' -> ! word
+                    Token word = next();
+                    if (word == null || word.kind != Kind.WORD) {
+                        return null;
+                    }
+                    return new NotNode(new WordNode(word.text));
                 }
 
                 case LEFT: {

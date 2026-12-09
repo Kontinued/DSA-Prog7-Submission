@@ -61,6 +61,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     /** A word that may continue into the next chunk of text. */
     private final StringBuilder pending;
 
+    /** An entity such as "&amp;" that may continue into the next chunk, or null. */
+    private StringBuilder entity;
+
     /** How deep we are inside tags whose text should not be indexed. */
     private int skipDepth;
 
@@ -137,6 +140,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
         position = 0;
         pending.setLength(0);
+        entity = null;
         title.setLength(0);
         skipDepth = 0;
         inTitle = false;
@@ -147,6 +151,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     */
     public void handleDocumentEnd(long endTimeNanos, long totalTimeNanos, int line, int col) {
         // A page that ends in the middle of a word still contains that word.
+        flushEntity();
         flushPending();
     }
 
@@ -155,6 +160,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     */
     public void handleOpenElement(String elementName, Map<String, String> attributes, int line, int col) {
         // A tag boundary ends whatever word was being read.
+        flushEntity();
         flushPending();
 
         String name = elementName == null ? "" : elementName.toLowerCase(Locale.ROOT);
@@ -182,6 +188,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     * Called at the end of any tag.
     */
     public void handleCloseElement(String elementName, int line, int col) {
+        flushEntity();
         flushPending();
 
         String name = elementName == null ? "" : elementName.toLowerCase(Locale.ROOT);
@@ -197,6 +204,17 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
                 index.setTitle(pageId(), text);
             }
         }
+    }
+
+    /**
+     * Called for void elements such as br, img, hr and input. attoparser reports
+     * these as standalone elements, never as an open/close pair, so without this
+     * the words on either side of a <br> would be glued into one.
+     */
+    @Override
+    public void handleStandaloneElement(String elementName, Map<String, String> attributes, boolean minimized, int line, int col) {
+        flushEntity();
+        flushPending();
     }
 
     /**
@@ -218,14 +236,77 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
                 title.append(c);
             }
 
-            if (Character.isLetterOrDigit(c)) {
-                pending.append(Character.toLowerCase(c));
+            if (entity != null) {
+                if (c == ';') {
+                    String decoded = decodeEntity(entity.toString());
+                    if (decoded != null) {
+                        entity = null;
+                        for (int k = 0; k < decoded.length(); k++) {
+                            addChar(decoded.charAt(k));
+                        }
+                    } else {
+                        flushEntity();      // unknown name: it is literal text
+                        addChar(';');
+                    }
+                    continue;
+                }
+                if ((Character.isLetterOrDigit(c) || c == '#') && entity.length() < 10) {
+                    entity.append(c);
+                    continue;
+                }
+                flushEntity();              // not an entity after all; fall through
+            }
+            if (c == '&') {
+                entity = new StringBuilder();
             } else {
-                // A non word character is the first proof that the word really ended.
-                flushPending();
+                addChar(c);
             }
         }
-        // Deliberately no flush here: the word may continue in the next chunk.
+    }
+
+    /** Adds one visible character to the word being built, or ends the word. */
+    private void addChar(char c) {
+        if (Character.isLetterOrDigit(c)) {
+            pending.append(Character.toLowerCase(c));
+        } else {
+            flushPending();
+        }
+    }
+
+    /** Treats a half-read entity as the literal text it turned out to be. */
+    private void flushEntity() {
+        if (entity != null) {
+            String literal = entity.toString();
+            entity = null;
+            addChar('&');
+            for (int k = 0; k < literal.length(); k++) {
+                addChar(literal.charAt(k));
+            }
+        }
+    }
+
+    /** The text an entity name stands for, or null if it is not one we know. */
+    private static String decodeEntity(String name) {
+        try {
+            if (name.startsWith("#x") || name.startsWith("#X")) {
+                return new String(Character.toChars(Integer.parseInt(name.substring(2), 16)));
+            }
+            if (name.startsWith("#")) {
+                return new String(Character.toChars(Integer.parseInt(name.substring(1))));
+            }
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        switch (name) {
+            case "amp": return "&";   case "lt": return "<";    case "gt": return ">";
+            case "quot": return "\""; case "apos": return "'";  case "nbsp": return " ";
+            case "copy": return "\u00a9"; case "reg": return "\u00ae";
+            case "eacute": return "\u00e9"; case "egrave": return "\u00e8";
+            case "agrave": return "\u00e0"; case "uuml": return "\u00fc";
+            case "ouml": return "\u00f6";   case "auml": return "\u00e4";
+            case "ntilde": return "\u00f1"; case "ccedil": return "\u00e7";
+            default: return null;
+        }
     }
 
     /** Writes the word being built, if any, into the index and clears the buffer. */
