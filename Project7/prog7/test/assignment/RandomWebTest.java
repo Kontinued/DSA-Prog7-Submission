@@ -9,19 +9,12 @@ import java.util.List;
 import java.util.Random;
 import java.util.Set;
 
-/**
- * Randomized end-to-end test. Generates a random web of pages, crawls it, then checks
- * random queries against a brute force answer worked out from the generated word lists
- * (which shares no code with the index).
- *
- * WARNING: the crawler writes index.db in the current directory, so this overwrites
- * your real index. Run it from a scratch folder.
- *
- * Usage: java assignment.RandomWebTest [pages] [queries] [seed]
- */
+// Generates a random web of pages, crawls it, then checks
+// random queries against a brute force answer worked out from the generated word lists
+
 public class RandomWebTest {
 
-    /** Words are "w0" to "w39". A small vocabulary makes words repeat a lot. */
+    // Words are "w0" to "w39". A small vocabulary makes words repeat a lot.
     static final int VOCAB_SIZE = 40;
 
     static Random rnd;
@@ -113,7 +106,7 @@ public class RandomWebTest {
         }
     }
 
-    /** Writes the pages into dir and returns the word list of each one. */
+    // Writes the pages into dir and returns the word list of each one.
     static List<List<String>> buildWeb(File dir, int pages) throws Exception {
         // Separators between words, to exercise the crawler's word splitting.
         String[] separators = { " ", ", ", "</b> ", ". ", "\n", " - " };
@@ -134,7 +127,7 @@ public class RandomWebTest {
                 String word = randomWord();
                 words.add(word);
 
-                // Some words are written in capitals; search is case insensitive.
+                // Some words are written in capitals. Search is case insensitive.
                 if (rnd.nextInt(4) == 0) {
                     html.append(word.toUpperCase());
                 } else {
@@ -179,10 +172,9 @@ public class RandomWebTest {
     static final int AND = 3;       // ( query & query )
     static final int OR = 4;        // ( query | query )
 
-    /**
-     * A random query that can write itself as search text and check, by brute force,
-     * whether a page (a list of words) matches it.
-     */
+    //A random query that can write itself as search text and check, by brute force,
+    // whether a page (a list of words) matches it.
+    
     static class TestQuery {
         int kind;
         String word;          // WORD and NOT_WORD, lowercase
@@ -231,7 +223,7 @@ public class RandomWebTest {
         }
     }
 
-    /** Makes a random query. AND/OR nest at most depth levels deep. */
+    // Makes a random query. AND/OR nest at most depth levels deep.
     static TestQuery randomQuery(int depth) {
         int pick;
         if (depth <= 0) {
@@ -281,7 +273,7 @@ public class RandomWebTest {
         return true;
     }
 
-    /** Whether the phrase appears in the page as consecutive words. */
+    // Whether the phrase appears in the page as consecutive words.
     static boolean hasPhrase(List<String> page, List<String> phrase) {
         for (int start = 0; start + phrase.size() <= page.size(); start++) {
             boolean allMatch = true;
