@@ -16,13 +16,15 @@ public class IntList implements Serializable {
         size = 0;
     }
 
-    // Appends a value, growing the array if it is full.
+   // Appends a value, growing the array if it is full.
     public void add(int value) {
         if (size == values.length) {
-            int[] bigger = new int[values.length * 2];
+            // Keep a minimum capacity of two in case an empty list was trimmed.
+            int[] bigger = new int[Math.max(2, values.length * 2)];
             System.arraycopy(values, 0, bigger, 0, size);
             values = bigger;
         }
+
         values[size] = value;
         size++;
     }

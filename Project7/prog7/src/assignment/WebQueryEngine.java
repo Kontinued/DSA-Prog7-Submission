@@ -5,7 +5,6 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 // A query engine which holds an underlying web index and can answer textual queries with a collection of relevant pages.
@@ -167,12 +166,13 @@ public class WebQueryEngine {
                     return phraseNode(token.text);
 
                 case NOT: {
-                    // Query' -> ! word
-                    Token word = next();
-                    if (word == null || word.kind != Kind.WORD) {
+                    // Query' -> ! Query'
+                    // Negation can apply to any query, not just a single word.
+                    Node inner = parseQueryPrime();
+                    if (inner == null) {
                         return null;
                     }
-                    return new NotNode(new WordNode(word.text));
+                    return new NotNode(inner);
                 }
 
                 case LEFT: {
@@ -268,8 +268,15 @@ public class WebQueryEngine {
 
         public Set<Integer> evaluate(WebIndex index) {
             Set<Integer> a = left.evaluate(index);
+
+            // If the left side matches nothing, the intersection is empty.
+            if (a.isEmpty()) {
+                return a;
+            }
+
             Set<Integer> b = right.evaluate(index);
 
+            // Iterate through the smaller set to reduce the number of lookups.
             Set<Integer> smaller = a.size() <= b.size() ? a : b;
             Set<Integer> larger = smaller == a ? b : a;
 
@@ -327,16 +334,21 @@ public class WebQueryEngine {
         public Set<Integer> evaluate(WebIndex index) {
             Set<Integer> found = new HashSet<>();
 
-            // Start from the rarest word: the fewest candidate pages to examine.
-            String rarest = words.get(0);
-            Set<Integer> candidates = index.pagesWith(rarest);
-            for (String word : words) {
-                Set<Integer> pages = index.pagesWith(word);
+            // Start from the word that appears on the fewest pages.
+            Set<Integer> candidates = index.pagesWith(words.get(0));
+
+            for (int i = 1; i < words.size(); i++) {
+                // If any word appears on no pages, the phrase cannot exist.
+                if (candidates.isEmpty()) {
+                    return found;
+                }
+
+                Set<Integer> pages = index.pagesWith(words.get(i));
                 if (pages.size() < candidates.size()) {
                     candidates = pages;
-                    rarest = word;
                 }
             }
+
             if (candidates.isEmpty()) {
                 return found;
             }

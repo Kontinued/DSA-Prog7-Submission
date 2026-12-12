@@ -2,8 +2,10 @@ package assignment;
 
 import java.io.File;
 import java.io.FileWriter;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
@@ -34,8 +36,8 @@ public class RandomWebTest {
         }
         rnd = new Random(seed);
 
-        File dir = new File(System.getProperty("java.io.tmpdir"), "randweb_" + seed);
-        dir.mkdirs();
+        // Create a temporary directory for the generated web.
+        File dir = Files.createTempDirectory("randweb_" + seed + "_").toFile();
 
         // content.get(p) is the list of words on page p.
         List<List<String>> content = buildWeb(dir, pages);
@@ -46,11 +48,21 @@ public class RandomWebTest {
             urls[p] = new File(dir, "p" + p + ".html").toURI().toURL().toString();
         }
 
+        // Crawl the generated web without overwriting the main index.
         long crawlStart = System.currentTimeMillis();
-        WebCrawler.main(new String[] { urls[0] });
+        WebCrawler.Result result = WebCrawler.crawl(
+                Collections.singletonList(new File(dir, "p0.html").toURI().toURL()));
         System.out.println("crawl total: " + (System.currentTimeMillis() - crawlStart) + " ms");
 
-        WebIndex index = (WebIndex) Index.load("index.db");
+        // Make sure every generated page was reached.
+        if (result.crawled != pages || result.failed != 0
+                || result.index.pageCount() != pages) {
+            throw new AssertionError("Expected to crawl " + pages
+                    + " pages, but crawled " + result.crawled
+                    + " with " + result.failed + " failures.");
+        }
+
+        WebIndex index = result.index;
         WebQueryEngine engine = WebQueryEngine.fromIndex(index);
 
         int mismatches = 0;
@@ -88,7 +100,7 @@ public class RandomWebTest {
                 actual.add(page.getURL().toString());
             }
 
-            if (!expected.equals(actual)) {
+            if (!expected.equals(actual) || results.size() != actual.size()) {
                 mismatches++;
                 if (mismatches <= 5) {
                     System.out.println("MISMATCH for: " + queryText);
@@ -100,6 +112,9 @@ public class RandomWebTest {
         double avgMillis = totalQueryNanos / 1000000.0 / queries;
         System.out.printf("%d queries, %d mismatches, avg %.3f ms/query%n",
                 queries, mismatches, avgMillis);
+
+        // Remove the temporary web now that testing is finished.
+        delete(dir);
 
         if (mismatches > 0) {
             System.exit(1);
@@ -114,7 +129,8 @@ public class RandomWebTest {
         List<List<String>> content = new ArrayList<List<String>>();
 
         for (int p = 0; p < pages; p++) {
-            // Every 17th page is empty. It must still show up in negative queries.
+            // Every 17th page contains no vocabulary words.
+            // It must still show up in negative queries.
             int numWords = 0;
             if (p % 17 != 0) {
                 numWords = 1 + rnd.nextInt(60);
@@ -144,16 +160,29 @@ public class RandomWebTest {
 
             // A link to the next page (with a fragment) keeps the whole web reachable.
             html.append("<a href='p").append((p + 1) % pages).append(".html#frag'>next</a>");
+            words.add("next");
 
             // Three random links, with the tag and attribute in capitals.
             for (int k = 0; k < 3; k++) {
                 html.append("<A HREF=\"p").append(rnd.nextInt(pages)).append(".html\">l</A>");
+                words.add("l");
             }
             html.append("</body></html>");
 
             writeFile(new File(dir, "p" + p + ".html"), html.toString());
         }
         return content;
+    }
+
+    // Deletes the generated web after testing is finished.
+    static void delete(File file) {
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                delete(child);
+            }
+        }
+        file.delete();
     }
 
     static void writeFile(File file, String text) throws Exception {

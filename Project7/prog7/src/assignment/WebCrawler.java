@@ -44,8 +44,16 @@ public class WebCrawler {
         Queue<URL> remaining = new LinkedList<>();
         Set<String> seen = new HashSet<>();
         for (URL url : starts) {
-            if (seen.add(url.toString())) {
-                remaining.add(url);
+            try {
+                // Drop fragments from starting URLs, just as we do with discovered links.
+                URL clean = new URL(url.getProtocol(), url.getHost(),
+                                    url.getPort(), url.getFile());
+
+                if (seen.add(clean.toString())) {
+                    remaining.add(clean);
+                }
+            } catch (MalformedURLException e) {
+                // A starting URL that cannot be parsed is skipped.
             }
         }
 
@@ -67,9 +75,12 @@ public class WebCrawler {
                 }
                 crawled++;
             } catch (Exception e) {
-                // A page that will not open or will not parse is skipped. A mirrored site contains broken links, 
+                // A page that will not open or will not parse is skipped. A mirrored site contains broken links,
                 // and one of them should not cost us the entire crawl.
                 failed++;
+
+                // Clear any links discovered before the page failed.
+                handler.newURLs();
                 continue;
             }
 

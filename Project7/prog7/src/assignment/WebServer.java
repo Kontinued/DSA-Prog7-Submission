@@ -3,6 +3,7 @@ package assignment;
 import java.util.*;
 import java.io.*;
 import java.net.*;
+import java.nio.file.Files;
 import java.text.*;
 
 /**
@@ -124,25 +125,14 @@ public class WebServer {
   }
 
   /**
-   * This method is going to try and create the logo on the page by loading
-   * an image file. It tries to open the image on each request instead of
-   * holding onto it, which isn't ideal.
+   * Loads the logo image and encodes it for display on the webpage.
+   * If the image cannot be loaded, a text heading is displayed instead.
    */
   private String layoutLogo() {
     try {
-      byte[] byteArray = new byte[5000];
-      FileInputStream fis = new FileInputStream(new File("csboogle.png"));
+      byte[] image = Files.readAllBytes(new File("csboogle.png").toPath());
       Base64.Encoder enc = Base64.getEncoder();
-
-      // We're assuming that it manages to read all at once
-      int actual_length = fis.read(byteArray);
-
-      byte[] exactByteArray = new byte[actual_length];
-      for (int i = 0; i < actual_length; i++) {
-        exactByteArray[i] = byteArray[i];
-      }
-
-      String base64String = enc.encodeToString(exactByteArray);
+      String base64String = enc.encodeToString(image);
 
       return "<img src='data:image/png;base64," + base64String +
         "' style='display: block; margin:0 auto;'>";
