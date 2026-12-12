@@ -171,10 +171,11 @@ public class RandomWebTest {
     static final int PHRASE = 2;    // "w5 w6 w7"
     static final int AND = 3;       // ( query & query )
     static final int OR = 4;        // ( query | query )
+    static final int NOT_QUERY = 5; // !query, so !( query | query ) is covered too
 
-    //A random query that can write itself as search text and check, by brute force,
+    // A random query that can write itself as search text and check, by brute force,
     // whether a page (a list of words) matches it.
-    
+
     static class TestQuery {
         int kind;
         String word;          // WORD and NOT_WORD, lowercase
@@ -182,6 +183,7 @@ public class RandomWebTest {
         List<String> phrase;  // PHRASE
         TestQuery left;       // AND and OR
         TestQuery right;      // AND and OR
+        TestQuery inner;      // NOT_QUERY
 
         String text() {
             if (kind == WORD) {
@@ -200,6 +202,9 @@ public class RandomWebTest {
                 }
                 return result + "\"";
             }
+            if (kind == NOT_QUERY) {
+                return "!" + inner.text();
+            }
             if (kind == AND) {
                 return "(" + left.text() + " & " + right.text() + ")";
             }
@@ -216,6 +221,9 @@ public class RandomWebTest {
             if (kind == PHRASE) {
                 return hasPhrase(page, phrase);
             }
+            if (kind == NOT_QUERY) {
+                return !inner.matches(page);
+            }
             if (kind == AND) {
                 return left.matches(page) && right.matches(page);
             }
@@ -223,13 +231,13 @@ public class RandomWebTest {
         }
     }
 
-    // Makes a random query. AND/OR nest at most depth levels deep.
+    // Makes a random query. AND/OR/NOT_QUERY nest at most depth levels deep.
     static TestQuery randomQuery(int depth) {
         int pick;
         if (depth <= 0) {
             pick = rnd.nextInt(4);   // simple queries only
         } else {
-            pick = rnd.nextInt(6);   // 4 and 5 mean AND/OR
+            pick = rnd.nextInt(7);   // 4 and 5 mean AND/OR, 6 means NOT_QUERY
         }
 
         TestQuery q = new TestQuery();
@@ -252,6 +260,9 @@ public class RandomWebTest {
             for (int i = 0; i < length; i++) {
                 q.phrase.add(randomWord());
             }
+        } else if (pick == 6) {
+            q.kind = NOT_QUERY;
+            q.inner = randomQuery(depth - 1);
         } else {
             q.left = randomQuery(depth - 1);
             q.right = randomQuery(depth - 1);
