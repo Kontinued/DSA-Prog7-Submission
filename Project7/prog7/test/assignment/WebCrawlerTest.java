@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 // Everything runs on a small web of HTML files written to a temp directory, so
 // nothing here touches index.db. RandomWebTest checks the query engine against a
 // brute force answer on random webs. These tests cover the cases it cannot reach.
-//
+
 // The test web, and what each page holds:
 //   index.html  title "Home Page". hoojiedoober, cats, dogs, <b>foo</b>bar. A script
 //               and a style full of words that must NOT be indexed. Links to a.html
@@ -109,7 +109,7 @@ public class WebCrawlerTest {
         assertEquals(new TreeSet<>(Arrays.asList(expected)), names(engine.query(query)), query);
     }
 
-    // ---- crawler ----
+    // crawler
 
     @Test
     public void testWebCrawler() {
@@ -172,7 +172,7 @@ public class WebCrawlerTest {
         assertEquals(1, fresh.query("orphanword").size());
     }
 
-    // ---- what a word is ----
+    // what a word is
 
     @Test
     public void wordsAreCaseInsensitive() {
@@ -271,7 +271,7 @@ public class WebCrawlerTest {
         }
     }
 
-    // ---- queries ----
+    // queries
 
     @Test
     public void testWebQuery() {
@@ -376,7 +376,7 @@ public class WebCrawlerTest {
         check("\"john paul george", "a.html"); // an unterminated quote runs to the end
     }
 
-    // ---- the index and its parts ----
+    // the index and its parts
 
     @Test
     public void anIndexSurvivesSavingAndLoading() throws Exception {
