@@ -229,35 +229,26 @@ public class WebCrawlerTest {
     }
 
     @Test
-    public void entitiesAndStandaloneTagsSeparateWords() throws Exception {
-        CrawlingMarkupHandler handler = new CrawlingMarkupHandler();
-        handler.setCurrentUrl(new URL("file:/entities.html"));
-        handler.handleDocumentStart(0, 1, 1);
+public void standaloneTagsSeparateWords() throws Exception {
+    CrawlingMarkupHandler handler = new CrawlingMarkupHandler();
+    handler.setCurrentUrl(new URL("file:/standalone.html"));
+    handler.handleDocumentStart(0, 1, 1);
 
-        // An HTML entity may be split across two text callbacks.
-        String first = "cats&am";
-        String second = "p;dogs";
-        handler.handleText(first.toCharArray(), 0, first.length(), 1, 1);
-        handler.handleText(second.toCharArray(), 0, second.length(), 1, 1);
+    // A standalone tag should separate the words on either side of it.
+    String first = "hello";
+    handler.handleText(first.toCharArray(), 0, first.length(), 1, 1);
+    handler.handleStandaloneElement("br", Collections.emptyMap(), false, 1, 1);
+    String second = "world";
+    handler.handleText(second.toCharArray(), 0, second.length(), 1, 1);
+    handler.handleDocumentEnd(0, 0, 1, 1);
 
-        // A standalone tag should also separate words.
-        handler.handleStandaloneElement("br", Collections.emptyMap(), false, 1, 1);
-        String last = "birds";
-        handler.handleText(last.toCharArray(), 0, last.length(), 1, 1);
-        handler.handleDocumentEnd(0, 0, 1, 1);
-
-        WebIndex index = (WebIndex) handler.getIndex();
-        assertEquals(1, index.pagesWith("cats").size());
-        assertEquals(1, index.pagesWith("dogs").size());
-        assertEquals(1, index.pagesWith("birds").size());
-        assertEquals(0, index.pagesWith("amp").size());
-        assertEquals(0, index.pagesWith("dogsbirds").size());
-
-        // The three words should occupy consecutive positions.
-        assertEquals(0, index.positionsOf("cats", 0).get(0));
-        assertEquals(1, index.positionsOf("dogs", 0).get(0));
-        assertEquals(2, index.positionsOf("birds", 0).get(0));
-    }
+    WebIndex index = (WebIndex) handler.getIndex();
+    assertEquals(1, index.pagesWith("hello").size());
+    assertEquals(1, index.pagesWith("world").size());
+    assertEquals(0, index.pagesWith("helloworld").size());
+    assertEquals(0, index.positionsOf("hello", 0).get(0));
+    assertEquals(1, index.positionsOf("world", 0).get(0));
+}
 
     @Test
     public void positionsCountWordsStartingAtZero() {

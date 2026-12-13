@@ -18,20 +18,17 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     // Links discovered since the last call to {@link #newURLs}.
     private final List<URL> discovered;
 
-    // The page currently being parsed, set by the crawler before it hands us a page. 
+    // The page currently being parsed, set by the crawler before it hands us a page.
     private URL currentUrl;
 
-    // The id of the current page in the index. 
+    // The id of the current page in the index.
     private int currentPage;
 
-    // How many words have been read on the current page so far. 
+    // How many words have been read on the current page so far.
     private int position;
 
     // A word that may continue into the next chunk of text.
     private final StringBuilder pending;
-
-    // An entity such as "&amp;" that may continue into the next chunk, or null.
-    private StringBuilder entity;
 
     // How deep we are inside tags whose text should not be indexed.
     private int skipDepth;
@@ -56,7 +53,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         currentPage = -1;
     }
 
-    // The current page's id, claimed the first time something is actually stored form it.
+    // The current page's id, claimed the first time something is actually stored from it.
     private int pageId() {
         if (currentPage < 0 && currentUrl != null) {
             currentPage = index.idFor(currentUrl.toString());
@@ -82,9 +79,9 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         if (currentUrl != null) {
             pageId();
         }
+
         position = 0;
         pending.setLength(0);
-        entity = null;
         title.setLength(0);
         skipDepth = 0;
         inTitle = false;
@@ -93,14 +90,12 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     // Called when the parser finishes reading a document.
     public void handleDocumentEnd(long endTimeNanos, long totalTimeNanos, int line, int col) {
         // A page that ends in the middle of a word still contains that word.
-        flushEntity();
         flushPending();
     }
 
     // Called at the start of any tag.
     public void handleOpenElement(String elementName, Map<String, String> attributes, int line, int col) {
         // A tag boundary ends whatever word was being read.
-        flushEntity();
         flushPending();
 
         String name = elementName == null ? "" : elementName.toLowerCase(Locale.ROOT);
@@ -126,7 +121,6 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
 
     // Called at the end of any tag.
     public void handleCloseElement(String elementName, int line, int col) {
-        flushEntity();
         flushPending();
 
         String name = elementName == null ? "" : elementName.toLowerCase(Locale.ROOT);
@@ -144,12 +138,11 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
     }
 
-    // Called for void elements such as br, img, hr and input. 
+    // Called for void elements such as br, img, hr and input.
     // attoparser reports these as standalone elements, never as an open/close pair, so without this
     // the words on either side of a <br> would be glued into one.
     @Override
     public void handleStandaloneElement(String elementName, Map<String, String> attributes, boolean minimized, int line, int col) {
-        flushEntity();
         flushPending();
     }
 
@@ -158,6 +151,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         if (currentUrl == null) {
             return;
         }
+
         if (skipDepth > 0) {
             // Inside script or style: not page text, so do not index it.
             return;
@@ -170,31 +164,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
                 title.append(c);
             }
 
-            if (entity != null) {
-                if (c == ';') {
-                    String decoded = decodeEntity(entity.toString());
-                    if (decoded != null) {
-                        entity = null;
-                        for (int k = 0; k < decoded.length(); k++) {
-                            addChar(decoded.charAt(k));
-                        }
-                    } else {
-                        flushEntity();      // unknown name: it is literal text
-                        addChar(';');
-                    }
-                    continue;
-                }
-                if ((Character.isLetterOrDigit(c) || c == '#') && entity.length() < 10) {
-                    entity.append(c);
-                    continue;
-                }
-                flushEntity();              // not an entity after all; fall through
-            }
-            if (c == '&') {
-                entity = new StringBuilder();
-            } else {
-                addChar(c);
-            }
+            addChar(c);
         }
     }
 
@@ -207,48 +177,13 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         }
     }
 
-    // Treats a half-read entity as the literal text it turned out to be.
-    private void flushEntity() {
-        if (entity != null) {
-            String literal = entity.toString();
-            entity = null;
-            addChar('&');
-            for (int k = 0; k < literal.length(); k++) {
-                addChar(literal.charAt(k));
-            }
-        }
-    }
-
-    // The text an entity name stands for, or null if it is not one we know.
-    private static String decodeEntity(String name) {
-        try {
-            if (name.startsWith("#x") || name.startsWith("#X")) {
-                return new String(Character.toChars(Integer.parseInt(name.substring(2), 16)));
-            }
-            if (name.startsWith("#")) {
-                return new String(Character.toChars(Integer.parseInt(name.substring(1))));
-            }
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-        switch (name) {
-            case "amp": return "&";   case "lt": return "<";    case "gt": return ">";
-            case "quot": return "\""; case "apos": return "'";  case "nbsp": return " ";
-            case "copy": return "\u00a9"; case "reg": return "\u00ae";
-            case "eacute": return "\u00e9"; case "egrave": return "\u00e8";
-            case "agrave": return "\u00e0"; case "uuml": return "\u00fc";
-            case "ouml": return "\u00f6";   case "auml": return "\u00e4";
-            case "ntilde": return "\u00f1"; case "ccedil": return "\u00e7";
-            default: return null;
-        }
-    }
-
     // Writes the word being built, if any, into the index and clears the buffer.
     private void flushPending() {
         if (pending.length() == 0 || currentUrl == null) {
             pending.setLength(0);
             return;
         }
+
         index.add(pending.toString(), pageId(), position);
         position++;
         pending.setLength(0);
@@ -259,6 +194,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         if (href == null || currentUrl == null) {
             return;
         }
+
         String target = href.trim();
         if (target.isEmpty() || target.startsWith("#")) {
             return;
@@ -269,6 +205,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
             if (!shouldFollow(resolved)) {
                 return;
             }
+
             // Drop the fragment so one page is not crawled once per anchor on it.
             URL clean = new URL(resolved.getProtocol(), resolved.getHost(),
                                 resolved.getPort(), resolved.getFile());
@@ -279,14 +216,14 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
     }
 
     // Whether a link is worth fetching.
-    // Links to images, archives and stylesheets are skipped. 
+    // Links to images, archives and stylesheets are skipped.
     // Anything without an extension, or with an extension that looks like a page, is followed.
-    
     private boolean shouldFollow(URL url) {
         String protocol = url.getProtocol();
         if (protocol == null) {
             return false;
         }
+
         protocol = protocol.toLowerCase(Locale.ROOT);
         if (!protocol.equals("file") && !protocol.equals("http") && !protocol.equals("https")) {
             return false;
@@ -300,6 +237,7 @@ public class CrawlingMarkupHandler extends AbstractSimpleMarkupHandler {
         int lastSlash = path.lastIndexOf('/');
         String name = lastSlash < 0 ? path : path.substring(lastSlash + 1);
         int dot = name.lastIndexOf('.');
+
         if (dot < 0) {
             // No extension at all, so it is probably a directory or a generated page.
             return true;
